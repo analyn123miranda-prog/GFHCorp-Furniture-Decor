@@ -1,7 +1,96 @@
 'use server'
 
 import crypto from 'crypto'
+import { cookies } from 'next/headers'
+import { ADMIN_USERS } from '@/legacy/data/admin'
 import { supabase } from '@/lib/supabase'
+
+export type SessionUser = {
+  name: string
+  email: string
+  initials: string
+  role: string
+}
+
+const SESSION_COOKIE = 'gfh_fd_session'
+const SESSION_TTL_SECONDS = 60 * 60 * 24 * 7 // 7 days
+
+function getSessionSecret(): string {
+  return process.env.SESSION_SECRET || process.env.PAYLOAD_SECRET || 'local-dev-session-secret'
+}
+
+function initialsOf(name: string): string {
+  return (
+    name
+      .split(' ')
+      .filter(Boolean)
+      .map((w) => w[0])
+      .join('')
+      .slice(0, 2)
+      .toUpperCase() || 'GF'
+  )
+}
+
+function signSession(user: SessionUser): string {
+  const payload = Buffer.from(
+    JSON.stringify({
+      user,
+      exp: Math.floor(Date.now() / 1000) + SESSION_TTL_SECONDS,
+    }),
+  ).toString('base64url')
+  const sig = crypto.createHmac('sha256', getSessionSecret()).update(payload).digest('base64url')
+  return `${payload}.${sig}`
+}
+
+function verifySession(token: string | undefined): SessionUser | null {
+  if (!token) return null
+  const [payload, sig] = token.split('.')
+  if (!payload || !sig) return null
+
+  const expected = crypto
+    .createHmac('sha256', getSessionSecret())
+    .update(payload)
+    .digest('base64url')
+  const sigBuf = Buffer.from(sig)
+  const expectedBuf = Buffer.from(expected)
+  if (sigBuf.length !== expectedBuf.length || !crypto.timingSafeEqual(sigBuf, expectedBuf)) {
+    return null
+  }
+
+  try {
+    const parsed = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')) as {
+      user?: SessionUser
+      exp?: number
+    }
+    if (!parsed.user || !parsed.exp || parsed.exp < Math.floor(Date.now() / 1000)) {
+      return null
+    }
+    return parsed.user
+  } catch {
+    return null
+  }
+}
+
+async function setSessionCookie(user: SessionUser) {
+  const store = await cookies()
+  store.set(SESSION_COOKIE, signSession(user), {
+    httpOnly: true,
+    sameSite: 'lax',
+    secure: process.env.NODE_ENV === 'production',
+    path: '/',
+    maxAge: SESSION_TTL_SECONDS,
+  })
+}
+
+export async function getSessionAction(): Promise<SessionUser | null> {
+  const store = await cookies()
+  return verifySession(store.get(SESSION_COOKIE)?.value)
+}
+
+export async function logoutAction(): Promise<void> {
+  const store = await cookies()
+  store.delete(SESSION_COOKIE)
+}
 
 function hashPassword(password: string): string {
   const salt = crypto.randomBytes(16).toString('hex')
@@ -16,6 +105,13 @@ function verifyPassword(password: string, storedHash: string): boolean {
   const keyBuf = Buffer.from(key, 'hex')
   if (derived.length !== keyBuf.length) return false
   return crypto.timingSafeEqual(derived, keyBuf)
+}
+
+function safeEqual(a: string, b: string): boolean {
+  const bufA = Buffer.from(a)
+  const bufB = Buffer.from(b)
+  if (bufA.length !== bufB.length) return false
+  return crypto.timingSafeEqual(bufA, bufB)
 }
 
 const STORAGE_BUCKET = process.env.SUPABASE_STORAGE_BUCKET || 'product-images'
@@ -115,7 +211,7 @@ export async function registerCustomerAction(input: {
 export async function loginCustomerAction(input: {
   email: string
   password: string
-}): Promise<{ ok: true; fullName: string; email: string } | { ok: false; message: string }> {
+}): Promise<{ ok: true; user: SessionUser } | { ok: false; message: string }> {
   const email = input.email.trim().toLowerCase()
   const { data, error } = await supabase
     .from('customer_accounts')
@@ -140,5 +236,46 @@ export async function loginCustomerAction(input: {
     return { ok: false, message: 'Invalid email or password.' }
   }
 
-  return { ok: true, fullName: account.full_name, email: account.email }
+  const user: SessionUser = {
+    name: account.full_name,
+    email: account.email,
+    initials: initialsOf(account.full_name),
+    role: 'Customer',
+  }
+  await setSessionCookie(user)
+  return { ok: true, user }
+}
+
+export async function loginStaffAction(input: {
+  email: string
+  password: string
+}): Promise<{ ok: true; user: SessionUser } | { ok: false; message: string }> {
+  const email = input.email.trim().toLowerCase()
+  const password = input.password
+
+  if (!email || !password) {
+    return { ok: false, message: 'Please enter your email and password.' }
+  }
+
+  const staff = ADMIN_USERS.find(
+    (u) => u.status === 'Active' && u.email.toLowerCase() === email,
+  )
+  if (!staff) {
+    return { ok: false, message: 'Invalid staff email or inactive account.' }
+  }
+
+  // Enforce shared staff password when configured in environment / Fly.io secrets
+  const configuredPassword = process.env.STAFF_ACCESS_PASSWORD?.trim()
+  if (configuredPassword && !safeEqual(password, configuredPassword)) {
+    return { ok: false, message: 'Invalid email or password.' }
+  }
+
+  const user: SessionUser = {
+    name: staff.name,
+    email: staff.email,
+    initials: initialsOf(staff.name),
+    role: staff.role,
+  }
+  await setSessionCookie(user)
+  return { ok: true, user }
 }
