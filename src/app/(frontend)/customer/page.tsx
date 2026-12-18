@@ -1,5 +1,6 @@
 import { connection } from 'next/server'
 import App from '@/legacy/App'
+import { getSessionAction } from '@/app/(frontend)/auth-actions'
 import type { Product } from '@/legacy/data/catalog'
 import { supabase } from '@/lib/supabase'
 
@@ -36,6 +37,7 @@ function supabaseRowToLegacy(row: Record<string, any>): Product {
 
 export default async function CustomerLoginPage() {
   await connection()
+  const session = await getSessionAction()
   const { data } = await supabase
     .from('products')
     .select('*')
@@ -55,5 +57,5 @@ export default async function CustomerLoginPage() {
     return { ...p, image: p.image ?? imageMap[p.sku] }
   })
 
-  return <App initialProducts={initialProducts} portalMode="customer" />
+  return <App initialProducts={initialProducts} initialUser={session} portalMode="customer" />
 }

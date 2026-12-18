@@ -7,6 +7,7 @@ import { IconDashboard, IconEye, IconEyeOff } from "./design-system/icons"
 import { Button } from "./design-system/primitives"
 import { TextInput, Label } from "./design-system/inputs"
 import { useStore } from "./data/store"
+import { loginCustomerAction, loginStaffAction, type SessionUser } from "@/app/(frontend)/auth-actions"
 import { LOCATIONS } from "./data/inventory"
 import { CUSTOMERS } from "./data/sales"
 
@@ -14,7 +15,7 @@ export function LoginScreen({
   onLogin,
   portalMode = "staff",
 }: {
-  onLogin: (email: string) => void;
+  onLogin: (user: SessionUser) => void;
   portalMode?: "staff" | "customer";
 }) {
   const { products } = useStore()
@@ -284,7 +285,7 @@ export function LoginScreen({
           >
             <button
               type="button"
-              onClick={() => setActivePortal("staff")}
+              onClick={() => { setActivePortal("staff"); setError(""); setAccountCreatedNotice(false); }}
               style={{
                 padding: "8px 12px",
                 borderRadius: 6,
@@ -301,7 +302,7 @@ export function LoginScreen({
             </button>
             <button
               type="button"
-              onClick={() => setActivePortal("customer")}
+              onClick={() => { setActivePortal("customer"); setError(""); setAccountCreatedNotice(false); }}
               style={{
                 padding: "8px 12px",
                 borderRadius: 6,
@@ -396,11 +397,7 @@ export function LoginScreen({
                 marginBottom: 18,
               }}
             >
-              <button
-                type="button"
-                style={{
-                  fontFamily: font.sans,
-                  fontSize: 12,
+              <button type="button" onClick={() => setError("Contact your GFH administrator to reset your password.")} style={{ fontFamily: font.sans, fontSize: 12,
                   color: color.gfa500,
                   background: "none",
                   border: "none",

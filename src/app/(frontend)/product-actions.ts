@@ -1,6 +1,6 @@
 'use server'
 
-import { ADMIN_USERS } from '@/legacy/data/admin'
+import { getSessionAction } from '@/app/(frontend)/auth-actions'
 import type { Product, ProductStatus } from '@/legacy/data/catalog'
 import { supabase } from '@/lib/supabase'
 
@@ -8,11 +8,11 @@ type ActionResult<T = undefined> =
   | { ok: true; data: T }
   | { ok: false; message: string }
 
-function assertStaff(email: string) {
-  const user = ADMIN_USERS.find(
-    (item) => item.status === 'Active' && item.email.toLowerCase() === email.toLowerCase(),
-  )
-  if (!user) throw new Error('You are not authorized to manage products.')
+async function assertStaff() {
+  const session = await getSessionAction()
+  if (!session || session.role === 'Customer') {
+    throw new Error('You are not authorized to manage products.')
+  }
 }
 
 function productRowData(product: Product, legacyId: number) {
@@ -59,7 +59,7 @@ export async function saveProductAction(
   actorEmail: string,
 ): Promise<ActionResult<Product>> {
   try {
-    assertStaff(actorEmail)
+    await assertStaff()
 
     let legacyId = product.id
     let rowId = product.payloadId
@@ -153,7 +153,7 @@ export async function setProductStatusAction(
   actorEmail: string,
 ): Promise<ActionResult> {
   try {
-    assertStaff(actorEmail)
+    await assertStaff()
     const { error } = await supabase
       .from('products')
       .update({ status })
@@ -171,7 +171,7 @@ export async function deleteProductAction(
   actorEmail: string,
 ): Promise<ActionResult> {
   try {
-    assertStaff(actorEmail)
+    await assertStaff()
     const { error } = await supabase
       .from('products')
       .delete()
@@ -189,7 +189,7 @@ export async function uploadProductImageAction(
   actorEmail: string,
 ): Promise<ActionResult<{ id: string; url: string }>> {
   try {
-    assertStaff(actorEmail)
+    await assertStaff()
     const file = formData.get('file')
     if (!(file instanceof File) || file.size === 0) {
       return { ok: false, message: 'Choose an image to upload.' }
