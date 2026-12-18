@@ -1,5 +1,4 @@
-$env:PATH += ";$env:USERPROFILE\.fly\bin"
-(Get-Content .env.local -Raw).TrimStart([char]0xFEFF) -split "`r?`n" | Where-Object { $_ -and -not $_.StartsWith('#') } | fly secrets importimport type { CollectionConfig } from 'payload'
+import type { CollectionConfig } from 'payload'
 
 const categories = [
   'Living Room',
